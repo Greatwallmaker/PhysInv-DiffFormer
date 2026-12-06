@@ -1,0 +1,43 @@
+# PhysInv-DiffFormer Configuration: ISPRS Potsdam Multi-Class Benchmark (0.10 m/px)
+
+experiment:
+  name: PhysInv-DiffFormer_ISPRS_Potsdam
+  seed: 20261017
+  precision: bf16
+
+dataset:
+  name: ISPRS_Potsdam
+  root: data/ISPRS_Potsdam
+  pixel_size_m: 0.10             # 2x resampled from native 0.05 m/px
+  tile_size: 256
+  num_classes: 5                 # Imp., Bld., Low., Tre., Car (excluding clutter)
+  ignore_index: 255
+  splits:
+    train_tiles: 1000            # 7 scenes
+    val_tiles: 432               # 3 scenes
+    test_scenes: 14              # Official eroded-boundary test set
+
+model:
+  arch: PhysInvDiffFormerMultiClass
+  backbone: mit_b2_dual
+  num_classes: 5
+  pixel_size_m: 0.10
+  h_cap_m: 25.0                  # Covers tall 10-25 m urban street trees
+  stage_dual_surface_adapters: true
+  fullres_geomorphic_edge_refiner: true
+
+training:
+  optimizer: AdamW
+  lr: 6.0e-5
+  weight_decay: 0.01
+  scheduler: cosine
+  loss:
+    lambda_can: 0.14             # Weak canopy supervision: h_gt = max(0, Z_obs - Z_floor) on tree class
+    tree_class_ids: [3]
+    bare_anchor_class_ids: [0, 1, 4]
+
+evaluation:
+  single_scale: true
+  tta: false
+  bf1_tolerance_px: 2
+  tree_border_radius_m: 1.5      # TB-Blt & TB-Bld diagnostics

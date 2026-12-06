@@ -1,0 +1,42 @@
+# PhysInv-DiffFormer Configuration: IGN FLAIR-1 National-Scale Multi-Class Benchmark (0.20 m/px)
+
+experiment:
+  name: PhysInv-DiffFormer_IGN_FLAIR1
+  seed: 20261017
+  precision: bf16
+
+dataset:
+  name: IGN_FLAIR1
+  root: data/IGN_FLAIR1
+  pixel_size_m: 0.20             # Native aerial GSD; GeomorphicOperator calibrated to 0.20 m
+  tile_size: 256
+  num_classes: 12                # 12 active land-cover classes (excluding 'other')
+  ignore_index: 255
+  splits:
+    train_tiles: 1800            # 12 French departments
+    val_tiles: 600               # 4 unseen departments
+    test_tiles: 2000             # Strided center crops across all 10 official test departments
+
+model:
+  arch: PhysInvDiffFormerMultiClass
+  backbone: mit_b2_dual
+  num_classes: 12
+  pixel_size_m: 0.20
+  h_cap_m: 40.0
+  stage_dual_surface_adapters: true
+  fullres_geomorphic_edge_refiner: true
+
+training:
+  optimizer: AdamW
+  lr: 6.0e-5
+  weight_decay: 0.01
+  scheduler: cosine
+  cross_dept_regularization: true
+  loss:
+    lambda_can: 0.14
+
+evaluation:
+  single_scale: true
+  tta: false
+  bf1_tolerance_px: 2
+  canopy_border_radius_m: 1.6    # CB-Blt & CB-Bld diagnostics
