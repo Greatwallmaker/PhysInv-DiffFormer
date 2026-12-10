@@ -16,7 +16,7 @@ from .geomorphic import GeomorphicOperator, GeomorphicResidualStem
 
 
 class PhysInvDiffFormer(nn.Module):
-    """Full PhysInv-DiffFormer architecture matching IEEE TGRS Sections III-A to III-E.
+    """Full PhysInv-DiffFormer architecture for differentiable bare-surface physical inversion.
 
     Forward dataflow:
       1. Resolution-Calibrated Geomorphic Encoding (GeomorphicOperator + GeomorphicResidualStem)

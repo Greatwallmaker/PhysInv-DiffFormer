@@ -2,12 +2,11 @@
 
 # PhysInv-DiffFormer: Differentiable Bare-Surface Physical Inversion for Multimodal Mapping of Vegetation-Occluded Great Wall Linear Cultural Heritage
 
-[![IEEE TGRS](https://img.shields.io/badge/Journal-IEEE%20TGRS-00629B.svg)]()
 [![PyTorch](https://img.shields.io/badge/PyTorch-%3E%3D2.1-EE4C2C.svg)](https://pytorch.org/)
 [![Code License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
 [![Dataset Access](https://img.shields.io/badge/Dataset-Academic%20Access%20Request-orange.svg)](#laiyuangw-vegocc--laiyuangw-real-dataset)
 
-Official PyTorch implementation, training and evaluation suite, GIS conservation pipeline, and dataset documentation for our *IEEE Transactions on Geoscience and Remote Sensing* (IEEE TGRS) paper.
+Official PyTorch implementation, training and evaluation suite, GIS conservation pipeline, and dataset documentation for **PhysInv-DiffFormer** and the **LaiyuanGW-VegOcc** benchmark.
 
 </div>
 
@@ -18,8 +17,8 @@ Official PyTorch implementation, training and evaluation suite, GIS conservation
 ## News
 
 - **[2026-12]** Released the complete, clean, ablation-free PyTorch codebase of **PhysInv-DiffFormer** (training, synthetic & zero-shot real-forest evaluation, GIS Shapefile export, risk zonation, 2.5D bare-wall digital twin export, and cross-resolution multi-class extension).
-- **[Upcoming]** **LaiyuanGW-VegOcc & LaiyuanGW-Real** (`6,458` tiles, `0.10 m`, `EPSG:4547`) dataset release link will be updated below upon hosting upload (academic access application).
-- **[Upcoming]** Pretrained model weights for LaiyuanGW, ISPRS Potsdam, and IGN FLAIR-1 will be released upon acceptance.
+- **[Upcoming]** **LaiyuanGW-VegOcc & LaiyuanGW-Real** (`6,458` tiles, `0.10 m`, `EPSG:4547`) Zenodo restricted-access link will be added below once upload is complete.
+- **[Upcoming]** Pretrained model weights for LaiyuanGW, ISPRS Potsdam, and IGN FLAIR-1 will be released here.
 
 ---
 
@@ -60,25 +59,26 @@ PhysInv-DiffFormer/
 ├── README.md
 ├── LICENSE
 ├── requirements.txt
-├── assets/                                    # Paper overview, motivation, core modules, and dataset figures
+├── assets/                                    # Architecture, motivation, core modules, and dataset figures
 ├── configs/
 │   ├── laiyuangw_binary.yaml                  # LaiyuanGW-VegOcc binary heritage configuration (0.10 m)
 │   ├── potsdam_multiclass.yaml                # ISPRS Potsdam multi-class configuration (0.10 m)
 │   └── flair1_multiclass.yaml                 # IGN FLAIR-1 cross-resolution configuration (0.20 m)
 ├── docs/
-│   └── DATASET_CARD.md                        # Detailed LaiyuanGW-VegOcc & LaiyuanGW-Real dataset specification
+│   ├── DATASET_CARD.md                        # Detailed LaiyuanGW-VegOcc & LaiyuanGW-Real dataset specification
+│   └── DATA_USE_AGREEMENT.md                  # Chinese-English bilingual academic Data Use Agreement
 ├── physinv_diffformer/
 │   ├── models/
 │   │   ├── common.py                          # Shared blocks, local 3x3 ops, and paired stochastic depth
 │   │   ├── encoder.py                         # DualMiTB2Encoder (weight-independent RGB & DSM MiT-B2 streams)
-│   │   ├── geomorphic.py                      # Sec. III-B: GeomorphicOperator (plane detrend, TPI, BWP) & GeomorphicResidualStem
-│   │   ├── dbsi.py                            # Sec. III-C: DBSIModule (Differentiable Bare-Surface Inversion)
-│   │   ├── dscf.py                            # Sec. III-D: DeadZoneNuisanceSuppression, CM-FRM, IntervalAttentionFusion, DSCFBlock
-│   │   ├── decoder.py                         # Sec. III-E: AllMLPFPN, AnisotropicStripBridge, BoundedRimReassembly, AuxiliaryTSDFHead
-│   │   ├── physinv_diffformer.py              # Sec. III-A: Unified PhysInvDiffFormer & deployment pruning
-│   │   └── multiclass.py                      # Sec. V-A2: PhysInvDiffFormerMultiClass (ISPRS Potsdam & IGN FLAIR-1)
+│   │   ├── geomorphic.py                      # GeomorphicOperator (plane detrend, TPI, BWP) & GeomorphicResidualStem
+│   │   ├── dbsi.py                            # DBSIModule (Differentiable Bare-Surface Inversion)
+│   │   ├── dscf.py                            # DeadZoneNuisanceSuppression, CM-FRM, IntervalAttentionFusion, DSCFBlock
+│   │   ├── decoder.py                         # AllMLPFPN, AnisotropicStripBridge, BoundedRimReassembly, AuxiliaryTSDFHead
+│   │   ├── physinv_diffformer.py              # Unified PhysInvDiffFormer & deployment pruning
+│   │   └── multiclass.py                      # PhysInvDiffFormerMultiClass (ISPRS Potsdam & IGN FLAIR-1)
 │   ├── losses/
-│   │   └── physinv_loss.py                    # Sec. III-F: Paired differential canopy loss (L_DBSI), L_Ring, L_TSDF, PhysInvLoss
+│   │   └── physinv_loss.py                    # Paired differential canopy loss (L_DBSI), L_Ring, L_TSDF, PhysInvLoss
 │   ├── datasets/
 │   │   └── laiyuangw.py                       # Standard PNG + Float32 GeoTIFF loader, CoLocatedPairSampler, paired augmentations
 │   └── utils/
@@ -89,7 +89,7 @@ PhysInv-DiffFormer/
 │   ├── test.py                                # Quantitative evaluation on LaiyuanGW-Syn and zero-shot LaiyuanGW-Real
 │   ├── infer.py                               # Pruned deployment inference + GIS Shapefile + risk tiers + 2.5D bare-wall export
 │   ├── benchmark_efficiency.py                # Parameter count, latency, FPS, and peak VRAM profiler
-│   ├── synthesize_25d_vegetation.py           # Physically coupled 2.5D vegetation synthesis engine (Sec. IV-B)
+│   ├── synthesize_25d_vegetation.py           # Physically coupled 2.5D vegetation synthesis engine
 │   └── visualize_sample.py                    # Quick-look tile & Four-Axis BWP renderer
 └── sample_data/                               # 3 bundled PNG + GeoTIFF sample tiles for instant verification
 ```
@@ -196,11 +196,12 @@ python tools/benchmark_efficiency.py --mode flair1 --batch-size 1
 
 ### Dataset Access & Download
 
-> **Dataset Access Request Portal:** `[LINK_TO_BE_ADDED]` *(The download/application link will be updated here once platform upload is complete.)*
+> **Dataset Access Request Portal (Zenodo):** `[LINK_TO_BE_ADDED]` *(The Zenodo restricted-access link will be updated here once upload is complete.)*
 
-To ensure responsible cultural heritage preservation, the full **LaiyuanGW-VegOcc & LaiyuanGW-Real** dataset (`~2.2 GB`, split into modular archives for `docs_and_metadata`, `train`, `val`, `test_syn`, and `test_real`) is distributed under **controlled non-commercial academic access (`CC BY-NC-SA 4.0` + Data Use Agreement)**. Researchers may submit an access request through the hosting platform link above by providing their name, institutional affiliation, institutional email, and a brief description of the intended research purpose.
+To ensure responsible cultural heritage preservation, the full **LaiyuanGW-VegOcc & LaiyuanGW-Real** dataset (`~2.2 GB`, split into modular archives for `docs_and_metadata`, `train`, `val`, `test_syn`, and `test_real`) is distributed under **controlled non-commercial academic access (`CC BY-NC-SA 4.0` + Bilingual Data Use Agreement)**. Researchers may submit an access request through the link above after reviewing:
 
-For the complete file schema, sensor metadata, and label semantics, see [docs/DATASET_CARD.md](docs/DATASET_CARD.md).
+- **Dataset Specification:** [docs/DATASET_CARD.md](docs/DATASET_CARD.md)
+- **Bilingual Data Use Agreement (中英双语使用协议及申请模板):** [docs/DATA_USE_AGREEMENT.md](docs/DATA_USE_AGREEMENT.md)
 
 ```text
 data/LaiyuanGW-VegOcc/
@@ -215,21 +216,12 @@ data/LaiyuanGW-VegOcc/
 
 ## Citation
 
-If you find this repository or the `LaiyuanGW-VegOcc` benchmark helpful in your research, please cite:
-
-```bibtex
-@article{physinvdiffformer2026tgrs,
-  title={PhysInv-DiffFormer: Differentiable Bare-Surface Physical Inversion for Multimodal Mapping of Vegetation-Occluded Great Wall Linear Cultural Heritage},
-  author={Author One and Author Two and Author Three},
-  journal={IEEE Transactions on Geoscience and Remote Sensing},
-  year={2026}
-}
-```
+Citation details (BibTeX) will be added upon publication. In the meantime, if you use this codebase or dataset in your research, please acknowledge this repository (`https://github.com/Greatwallmaker/PhysInv-DiffFormer`) and cite the Zenodo dataset DOI once released.
 
 ---
 
 ## License & Acknowledgements
 
 - **Source Code:** Released under the [MIT License](LICENSE).
-- **Dataset:** Released for non-commercial academic and cultural heritage conservation research under `CC BY-NC-SA 4.0` and the dataset's `DATA_USE_AGREEMENT.md`.
+- **Dataset:** Released for non-commercial academic and cultural heritage conservation research under `CC BY-NC-SA 4.0` and the bilingual [Data Use Agreement](docs/DATA_USE_AGREEMENT.md).
 - **Acknowledgements:** Our implementation builds upon the hierarchical Mix Transformer encoder from [SegFormer](https://github.com/NVlabs/SegFormer) and cross-modal rectification design from [CMX](https://github.com/huaaaliu/RGBX_Semantic_Segmentation). We also thank the providers of the [ISPRS Potsdam](https://www.isprs.org/education/benchmarks/UrbanSemLab/2d-sem-label-potsdam.aspx) and [IGN FLAIR-1](https://ignf.github.io/FLAIR/) benchmarks.
