@@ -1,8 +1,7 @@
-# PhysInv-DiffFormer Configuration: LaiyuanGW-VegOcc & LaiyuanGW-Real (Binary Heritage Mapping)
-# Strictly aligned with IEEE TGRS Manuscript Section V-A2
+# PhysInv-DiffFormer Configuration: LaiyuanGW-VegOcc & LaiyuanGW-Real (0.10 m GSD)
 
 experiment:
-  name: PhysInv-DiffFormer_LaiyuanGW_Binary
+  name: PhysInv-DiffFormer_LaiyuanGW
   seed: 20261017
   precision: bf16
 
@@ -17,12 +16,12 @@ dataset:
   splits:
     train: 4438       # 634 original + 3,804 coupled 2.5D synthetic
     val: 945          # 135 original + 810 coupled 2.5D synthetic
-    test_syn: 816     # 136 mothers x 6 occlusion strata
-    test_real: 259    # 21 natural mountain forest scenes (zero-shot)
+    test_syn: 816     # LaiyuanGW-Syn (136 base crops x 6 occlusion strata)
+    test_real: 259    # LaiyuanGW-Real (21 natural mountain forest scenes, zero-shot)
 
 model:
   arch: PhysInvDiffFormer
-  backbone: mit_b2_dual
+  backbone: DualMiTB2Encoder
   num_classes: 2
   pixel_size_m: 0.10
   h_cap_m: 4.0
@@ -32,20 +31,14 @@ model:
     bwp_temperature_m: 0.35
     roughness_kernel_px: 9
     ridge_damping: 1.0e-3
-  zeroharm_fusion:
+  dscf:
     nuisance_rank: 4
-    qr_orth_min_stage: 3
-  geometry_decoder:
+    protect_material_min_stage: 3
+  decoder:
     fpn_dim: 512
     bridge_kernels: ["1x7", "7x1", "3x3_d2"]
     bridge_init_bias: -1.8
     reassembly_max_offset_cells: 0.5
-  use_geoside: true
-  multi_stage_geo: true
-  use_real_dbsi: true
-  use_bare_r: true
-  use_bridge: true
-  use_sdf_aux: true   # Training-only; pruned before deployment (54.13M -> 53.82M)
 
 training:
   epochs: 42
@@ -54,8 +47,8 @@ training:
   weight_decay: 0.01
   scheduler: cosine
   effective_batch_size: 64
-  phase1_epochs: 27   # Paired scale [0.82, 1.22] + mild photometric shadow aug
-  phase2_epochs: 15   # D4 dihedral geometric polish
+  phase1_epochs: 27   # Paired random scaling [0.82, 1.22] + photometric jitter
+  phase2_epochs: 15   # Paired random 90-degree rotations and flips
   loss:
     tversky_alpha: 0.4
     tversky_beta: 0.6
@@ -72,7 +65,7 @@ evaluation:
   single_scale: true
   tta: false
   canopy_gate_thresh: 0.45       # h_eff = h_c * I(u_c >= 0.45)
-  bf1_tolerance_px: 2            # 0.20 m at 0.10 m/px
+  bf1_tolerance_px: 2            # 2-pixel boundary tolerance (0.20 m at 0.10 m GSD)
   assd_cap_m: 10.0
   risk_zonation:
     woody_h95_thresh_m: 0.90

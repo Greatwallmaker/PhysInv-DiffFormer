@@ -1,13 +1,13 @@
-# Sample Tiles (`LaiyuanGW-VegOcc` & `LaiyuanGW-Real`)
+# Bundled Sample Tiles (`LaiyuanGW-VegOcc` & `LaiyuanGW-Real`)
 
-This folder provides three representative `256 × 256` (`0.10 m/px`, `25.6 m × 25.6 m`) UAV tiles demonstrating the standard **PNG + Float32 GeoTIFF (`EPSG:4547`)** data format used in our benchmark:
+This directory provides three representative `256 x 256` (`0.10 m` GSD, `25.6 x 25.6 m`) UAV tiles demonstrating the standard **8-bit PNG + Float32 GeoTIFF (`EPSG:4547`)** data schema used across the full benchmark:
 
-| Sample Folder | Category | Files Included | Paper Reference |
-| :--- | :--- | :--- | :--- |
-| `B00024_grass_heavy/` | Coupled heavy herbaceous grass (`test_syn`) | `rgb.png`, `dsm.tif`, `valid.png`, `mask.png`, `collapse_core.png`, `canopy_dh.tif`, `canopy_alpha.png` | Figs. 1, 3, 5 |
-| `B00036_shrub_heavy/` | Coupled curved heavy woody shrub (`test_syn`) | `rgb.png`, `dsm.tif`, `valid.png`, `mask.png`, `collapse_core.png`, `canopy_dh.tif`, `canopy_alpha.png` | Figs. 6(b), 10(b) |
-| `R00151_real_forest/` | Zero-shot natural mountain forest (`LaiyuanGW-Real`, `scene_025`) | `rgb.png`, `dsm.tif`, `valid.png`, `review_roi.png` | Figs. 4(b), 7(b), 10(c) |
+| Sample Folder | Category | Files Included |
+| :--- | :--- | :--- |
+| `B00024_grass_heavy/` | Coupled heavy herbaceous grass (`LaiyuanGW-Syn`) | `rgb.png`, `dsm.tif`, `valid.png`, `mask.png`, `collapse_core.png`, `canopy_dh.tif`, `canopy_alpha.png` |
+| `B00036_shrub_heavy/` | Coupled curved heavy woody shrub (`LaiyuanGW-Syn`) | `rgb.png`, `dsm.tif`, `valid.png`, `mask.png`, `collapse_core.png`, `canopy_dh.tif`, `canopy_alpha.png` |
+| `R00151_real_forest/` | Zero-shot natural mountain forest (`LaiyuanGW-Real`) | `rgb.png`, `dsm.tif`, `valid.png`, `review_roi.png` |
 
-All elevation rasters (`dsm.tif`, `canopy_dh.tif`) are georeferenced 32-bit floating-point GeoTIFFs (`EPSG:4547`, DEFLATE-compressed) and can be loaded directly in QGIS, ArcGIS Pro, `rasterio`, or `tifffile`.
+Run `python tools/visualize_sample.py` from the repository root to render RGB, centered DSM, parameter-free Four-Axis BWP, wall mask, and coupled canopy lift quick-look previews.
 
-The complete **6,458-tile** `LaiyuanGW-VegOcc` benchmark and the LiDAR-verified `LaiyuanGW-Real` vector ground truth (`LaiyuanGW_Real_GT.shp`, 155 polygons across 21 scenes) will be released upon paper acceptance. See [docs/DATASET_CARD.md](../docs/DATASET_CARD.md) for the complete dataset specification.
+For access to the complete **6,458-tile** `LaiyuanGW-VegOcc` & `LaiyuanGW-Real` benchmark, see [docs/DATASET_CARD.md](../docs/DATASET_CARD.md).

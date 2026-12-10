@@ -1,4 +1,4 @@
-# PhysInv-DiffFormer Configuration: IGN FLAIR-1 National-Scale Multi-Class Benchmark (0.20 m/px)
+# PhysInv-DiffFormer Configuration: IGN FLAIR-1 Cross-Resolution Multi-Class Benchmark (0.20 m GSD)
 
 experiment:
   name: PhysInv-DiffFormer_IGN_FLAIR1
@@ -8,35 +8,40 @@ experiment:
 dataset:
   name: IGN_FLAIR1
   root: data/IGN_FLAIR1
-  pixel_size_m: 0.20             # Native aerial GSD; GeomorphicOperator calibrated to 0.20 m
+  pixel_size_m: 0.20             # Native 0.20 m aerial GSD
   tile_size: 256
   num_classes: 12                # 12 active land-cover classes (excluding 'other')
   ignore_index: 255
   splits:
     train_tiles: 1800            # 12 French departments
     val_tiles: 600               # 4 unseen departments
-    test_tiles: 2000             # Strided center crops across all 10 official test departments
+    test_tiles: 2000             # 10 official test departments
 
 model:
   arch: PhysInvDiffFormerMultiClass
-  backbone: mit_b2_dual
+  backbone: DualMiTB2Encoder
   num_classes: 12
   pixel_size_m: 0.20
   h_cap_m: 40.0
-  stage_dual_surface_adapters: true
-  fullres_geomorphic_edge_refiner: true
+  built_class: 0
+  canopy_classes: [5, 6]
+  adapter_dropout: 0.15
 
 training:
+  epochs: 45
   optimizer: AdamW
   lr: 6.0e-5
   weight_decay: 0.01
-  scheduler: cosine
-  cross_dept_regularization: true
+  scheduler: poly
+  poly_power: 0.9
+  batch_size: 16
   loss:
     lambda_can: 0.14
+    canopy_classes: [5, 6]
+    bare_classes: [0, 1, 2, 3]
 
 evaluation:
   single_scale: true
   tta: false
   bf1_tolerance_px: 2
-  canopy_border_radius_m: 1.6    # CB-Blt & CB-Bld diagnostics
+  canopy_border_radius_m: 1.6    # Canopy-bordered built-up / building IoU (CB-Blt, CB-Bld)
