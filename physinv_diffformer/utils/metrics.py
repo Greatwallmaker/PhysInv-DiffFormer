@@ -10,11 +10,25 @@ import numpy as np
 from scipy.ndimage import binary_dilation, binary_erosion, distance_transform_edt
 
 
-def _extract_boundary(mask: np.ndarray) -> np.ndarray:
+def _extract_boundary(mask: np.ndarray, known: np.ndarray | None = None) -> np.ndarray:
+    """Extract 4-neighbor inner boundary pixels strictly across known neighboring pixels."""
     m = mask.astype(bool)
     if not m.any():
         return np.zeros_like(m, dtype=bool)
-    return m ^ binary_erosion(m, structure=np.ones((3, 3), dtype=bool), border_value=0)
+    k = np.ones_like(m, dtype=bool) if known is None else known.astype(bool)
+    edge = np.zeros_like(m, dtype=bool)
+    dif_h = (m[:, 1:] != m[:, :-1]) & k[:, 1:] & k[:, :-1]
+    edge[:, 1:] |= m[:, 1:] & dif_h
+    edge[:, :-1] |= m[:, :-1] & dif_h
+    dif_v = (m[1:, :] != m[:-1, :]) & k[1:, :] & k[:-1, :]
+    edge[1:, :] |= m[1:, :] & dif_v
+    edge[:-1, :] |= m[:-1, :] & dif_v
+    return edge
+
+
+def _euclidean_disk(tol_px: int) -> np.ndarray:
+    yy, xx = np.ogrid[-tol_px : tol_px + 1, -tol_px : tol_px + 1]
+    return (xx * xx + yy * yy) <= tol_px * tol_px
 
 
 def compute_boundary_f1_counts(
@@ -23,13 +37,12 @@ def compute_boundary_f1_counts(
     valid: np.ndarray,
     tol_px: int = 2,
 ) -> Tuple[int, int, int, int]:
-    """Return (pred_hit, pred_total, gt_hit, gt_total) at 2-pixel tolerance."""
+    """Return (pred_hit, pred_total, gt_hit, gt_total) at 2-pixel Euclidean tolerance."""
     v = valid.astype(bool)
-    pe = _extract_boundary(pred & v) & v
-    ge = _extract_boundary(gt & v) & v
+    pe = _extract_boundary(pred & v, v)
+    ge = _extract_boundary(gt & v, v)
 
-    yy, xx = np.ogrid[-tol_px : tol_px + 1, -tol_px : tol_px + 1]
-    disk = (xx * xx + yy * yy) <= tol_px * tol_px
+    disk = _euclidean_disk(tol_px)
     pe_dil = binary_dilation(pe, structure=disk) if pe.any() else pe
     ge_dil = binary_dilation(ge, structure=disk) if ge.any() else ge
 
@@ -45,8 +58,8 @@ def compute_capped_assd(
 ) -> float:
     """Compute capped all-edge Average Symmetric Surface Distance (ASSD) in centimeters."""
     v = valid.astype(bool)
-    pe = _extract_boundary(pred & v) & v
-    ge = _extract_boundary(gt & v) & v
+    pe = _extract_boundary(pred & v, v)
+    ge = _extract_boundary(gt & v, v)
     has_p, has_g = bool(pe.any()), bool(ge.any())
     if not has_p and not has_g:
         return 0.0
@@ -59,13 +72,15 @@ def compute_capped_assd(
 
 
 class BinaryHeritageMeter:
-    """Pooled pixel, boundary, collapsed-ruin FPR, and canopy height MAE accumulator."""
+    """Pooled pixel, 4-neighbor boundary, collapsed-ruin FPR, and canopy height MAE accumulator."""
 
     def __init__(self, tol_px: int = 2) -> None:
         self.tol_px = int(tol_px)
+        self._disk = _euclidean_disk(self.tol_px)
         self.tp = self.fp = self.fn = 0
         self.core_fp = self.core_total = 0
         self.p_hit = self.p_tot = self.g_hit = self.g_tot = 0
+        self.op_hit = self.op_tot = self.og_hit = self.og_tot = 0
         self.h_abs_sum = 0.0
         self.h_count = 0
 
@@ -79,29 +94,44 @@ class BinaryHeritageMeter:
         h_gt: np.ndarray | None = None,
         alpha: np.ndarray | None = None,
     ) -> None:
-        v = valid.astype(bool) & (gt != 255)
-        p = pred.astype(bool) & v
-        g = (gt == 1) & v
+        valid_b = valid.astype(bool)
+        known = valid_b & (gt != 255)
+        p = pred.astype(bool) & known
+        g = (gt == 1) & known
         self.tp += int((p & g).sum())
         self.fp += int((p & ~g).sum())
         self.fn += int((~p & g).sum())
 
         if core is not None:
-            c = core.astype(bool) & v
+            c = core.astype(bool) & known
             self.core_fp += int((p & c).sum())
             self.core_total += int(c.sum())
 
-        ph, pt, gh, gt_n = compute_boundary_f1_counts(p, g, v, tol_px=self.tol_px)
-        self.p_hit += ph
-        self.p_tot += pt
-        self.g_hit += gh
-        self.g_tot += gt_n
+        pe = _extract_boundary(p, known)
+        ge = _extract_boundary(g, known)
+        pe_dil = binary_dilation(pe, structure=self._disk) if pe.any() else pe
+        ge_dil = binary_dilation(ge, structure=self._disk) if ge.any() else ge
+        self.p_hit += int((pe & ge_dil).sum())
+        self.p_tot += int(pe.sum())
+        self.g_hit += int((ge & pe_dil).sum())
+        self.g_tot += int(ge.sum())
+
+        if alpha is not None:
+            occ_bf = alpha >= 0.5
+            ope = pe & occ_bf
+            oge = ge & occ_bf
+            ope_dil = binary_dilation(ope, structure=self._disk) if ope.any() else ope
+            oge_dil = binary_dilation(oge, structure=self._disk) if oge.any() else oge
+            self.op_hit += int((ope & oge_dil).sum())
+            self.op_tot += int(ope.sum())
+            self.og_hit += int((oge & ope_dil).sum())
+            self.og_tot += int(oge.sum())
 
         if h_pred is not None and h_gt is not None and alpha is not None:
-            occ = v & (alpha > 0.1)
-            if occ.any():
-                self.h_abs_sum += float(np.abs(h_pred[occ] - h_gt[occ]).sum())
-                self.h_count += int(occ.sum())
+            occ_h = valid_b & (alpha >= 0.25)
+            if occ_h.any():
+                self.h_abs_sum += float(np.abs(h_pred[occ_h] - h_gt[occ_h]).sum())
+                self.h_count += int(occ_h.sum())
 
     def compute(self) -> Dict[str, float]:
         eps = 1e-9
@@ -112,6 +142,9 @@ class BinaryHeritageMeter:
         bp = self.p_hit / (self.p_tot + eps)
         br = self.g_hit / (self.g_tot + eps)
         bf1 = 2.0 * bp * br / (bp + br + eps)
+        obp = self.op_hit / (self.op_tot + eps)
+        obr = self.og_hit / (self.og_tot + eps)
+        occ_bf1 = 2.0 * obp * obr / (obp + obr + eps) if (self.op_tot + self.og_tot) > 0 else 0.0
         core_fpr = self.core_fp / (self.core_total + eps) if self.core_total > 0 else 0.0
         mae_h = self.h_abs_sum / self.h_count if self.h_count > 0 else float("nan")
         return {
@@ -120,6 +153,7 @@ class BinaryHeritageMeter:
             "Precision": round(prec * 100.0, 2),
             "Recall": round(rec * 100.0, 2),
             "BF1": round(bf1 * 100.0, 2),
+            "occ_BF1": round(occ_bf1 * 100.0, 2),
             "FPR_core": round(core_fpr * 100.0, 2),
             "MAE_h_m": round(mae_h, 4) if math.isfinite(mae_h) else float("nan"),
         }

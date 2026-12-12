@@ -122,37 +122,67 @@ class LaiyuanGWDataset(Dataset):
 
 
 class CoLocatedPairSampler(Sampler[int]):
-    """Yields interleaved co-located Siamese pairs (v_1, v_2) from the same base corridor."""
+    """Exact without-replacement Siamese pair sampler matching the paper's 4,438-tile epoch.
+
+    Within each base corridor mother (1 original + 6 synthetic variants), pairs
+    (orig, syn_0), (syn_1, syn_2), and (syn_3, syn_4) are formed as co-located
+    differential pairs, while leftover singletons are paired across mothers so
+    every training tile is visited exactly once per epoch without duplication.
+    """
 
     def __init__(self, dataset: LaiyuanGWDataset, pairs_per_epoch: Optional[int] = None, seed: int = 20261017) -> None:
         self.dataset = dataset
         self.seed = int(seed)
         self.epoch = 0
-        self.mothers = [m for m, idxs in dataset.mother_to_indices.items() if len(idxs) >= 2]
-        self.pairs_per_epoch = pairs_per_epoch or (len(dataset) // 2)
+        self.pairs_per_epoch = pairs_per_epoch
 
     def set_epoch(self, epoch: int) -> None:
         self.epoch = int(epoch)
 
-    def __iter__(self):
+    def _build_pairs(self) -> List[tuple[int, int]]:
         rng = np.random.default_rng(self.seed + self.epoch)
-        order: List[int] = []
-        for _ in range(self.pairs_per_epoch):
-            m = self.mothers[int(rng.integers(len(self.mothers)))]
+        pairs: List[tuple[int, int]] = []
+        leftovers: List[int] = []
+
+        for m in sorted(self.dataset.mother_to_indices.keys()):
             idxs = self.dataset.mother_to_indices[m]
             orig = [i for i in idxs if not self.dataset.is_syn[i]]
-            syn = [i for i in idxs if self.dataset.is_syn[i]]
-            if orig and syn and rng.random() < 0.65:
-                i1 = orig[int(rng.integers(len(orig)))]
-                i2 = syn[int(rng.integers(len(syn)))]
+            syn = [int(x) for x in rng.permutation([i for i in idxs if self.dataset.is_syn[i]])]
+            if orig and syn:
+                pairs.append((int(orig[0]), syn[0]))
+                rem_orig = orig[1:]
+                rem_syn = syn[1:]
             else:
-                chosen = rng.choice(idxs, size=2, replace=False)
-                i1, i2 = int(chosen[0]), int(chosen[1])
+                rem_orig = list(orig)
+                rem_syn = syn
+
+            for j in range(0, len(rem_syn) - 1, 2):
+                pairs.append((rem_syn[j], rem_syn[j + 1]))
+            if len(rem_syn) % 2 == 1:
+                leftovers.append(rem_syn[-1])
+            leftovers.extend(int(i) for i in rem_orig)
+
+        leftovers_perm = [int(x) for x in rng.permutation(leftovers)]
+        for j in range(0, len(leftovers_perm) - 1, 2):
+            pairs.append((leftovers_perm[j], leftovers_perm[j + 1]))
+
+        order = rng.permutation(len(pairs))
+        ordered_pairs = [pairs[int(k)] for k in order]
+        if self.pairs_per_epoch is not None and self.pairs_per_epoch < len(ordered_pairs):
+            ordered_pairs = ordered_pairs[: self.pairs_per_epoch]
+        return ordered_pairs
+
+    def __iter__(self):
+        order: List[int] = []
+        for i1, i2 in self._build_pairs():
             order.extend([i1, i2])
         return iter(order)
 
     def __len__(self) -> int:
-        return self.pairs_per_epoch * 2
+        total_pairs = len(self.dataset) // 2
+        if self.pairs_per_epoch is not None:
+            total_pairs = min(total_pairs, self.pairs_per_epoch)
+        return total_pairs * 2
 
 
 @torch.no_grad()

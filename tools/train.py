@@ -40,7 +40,10 @@ def set_seed(seed: int) -> None:
 @torch.no_grad()
 def evaluate_split(model: PhysInvDiffFormer, loader: DataLoader, device: torch.device, use_bf16: bool) -> dict:
     model.eval()
-    meter = BinaryHeritageMeter(tol_px=2)
+    meter_all = BinaryHeritageMeter(tol_px=2)
+    meter_orig = BinaryHeritageMeter(tol_px=2)
+    meter_syn = BinaryHeritageMeter(tol_px=2)
+    n_orig = n_syn = 0
     for batch in loader:
         rgb = batch["rgb"].to(device, non_blocking=True)
         z = batch["z"].to(device, non_blocking=True)
@@ -55,9 +58,31 @@ def evaluate_split(model: PhysInvDiffFormer, loader: DataLoader, device: torch.d
         core = batch["core"].numpy()
         dh = batch["height_delta"][:, 0].numpy()
         alpha = batch["alpha"][:, 0].numpy()
+        is_syn = batch["is_syn"].numpy()
         for i in range(pred.shape[0]):
-            meter.update(pred[i], y[i], v[i], core=core[i], h_pred=h_pred[i], h_gt=dh[i], alpha=alpha[i])
-    return meter.compute()
+            meter_all.update(pred[i], y[i], v[i], core=core[i], h_pred=h_pred[i], h_gt=dh[i], alpha=alpha[i])
+            if bool(is_syn[i]):
+                meter_syn.update(pred[i], y[i], v[i], core=core[i], h_pred=h_pred[i], h_gt=dh[i], alpha=alpha[i])
+                n_syn += 1
+            else:
+                meter_orig.update(pred[i], y[i], v[i], core=core[i], h_pred=h_pred[i], h_gt=dh[i], alpha=alpha[i])
+                n_orig += 1
+
+    res = meter_all.compute()
+    if n_syn > 0 and n_orig > 0:
+        m_syn = meter_syn.compute()
+        m_orig = meter_orig.compute()
+        res["val_syn_IoU"] = m_syn["IoU"]
+        res["val_orig_IoU"] = m_orig["IoU"]
+        res["val_syn_occ_BF1"] = m_syn["occ_BF1"]
+        res["val_orig_BF1"] = m_orig["BF1"]
+        # Exact paper weighted validation selection score
+        res["sel_score"] = round(
+            0.45 * m_syn["IoU"] + 0.30 * m_orig["IoU"] + 0.15 * m_syn["occ_BF1"] + 0.10 * m_orig["BF1"], 4
+        )
+    else:
+        res["sel_score"] = res["IoU"]
+    return res
 
 
 def main() -> None:
@@ -86,7 +111,7 @@ def main() -> None:
     val_ds = LaiyuanGWDataset(data_root, split="val", compute_sdf=False)
     pair_sampler = CoLocatedPairSampler(train_ds, seed=seed)
     train_loader = DataLoader(
-        train_ds, batch_size=args.micro_batch, sampler=pair_sampler, num_workers=args.num_workers, pin_memory=True, drop_last=True
+        train_ds, batch_size=args.micro_batch, sampler=pair_sampler, num_workers=args.num_workers, pin_memory=True, drop_last=False
     )
     val_loader = DataLoader(val_ds, batch_size=args.micro_batch, shuffle=False, num_workers=args.num_workers, pin_memory=True)
 
@@ -112,14 +137,23 @@ def main() -> None:
     tcfg = cfg["training"]
     epochs = int(tcfg["epochs"])
     phase1_end = int(tcfg["phase1_epochs"])
+    warmup_epochs = int(tcfg.get("warmup_epochs", 5))
+    base_lr = float(tcfg["lr"])
+    min_lr = float(tcfg.get("min_lr", 3.0e-6))
+    min_best_epoch = int(tcfg.get("min_best_epoch", 20)) if epochs >= 20 else 1
     accum_steps = max(1, int(tcfg["effective_batch_size"]) // args.micro_batch)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=float(tcfg["lr"]), weight_decay=float(tcfg["weight_decay"]))
-    best_iou = -1.0
+    optimizer = torch.optim.AdamW(model.parameters(), lr=base_lr, weight_decay=float(tcfg["weight_decay"]))
+    best_score = -1.0
+    best_epoch = 0
 
     for epoch in range(1, epochs + 1):
         t0 = time.time()
         pair_sampler.set_epoch(epoch)
-        lr = float(tcfg["lr"]) * 0.5 * (1.0 + math.cos(math.pi * (epoch - 1) / max(epochs, 1)))
+        if epoch <= warmup_epochs:
+            lr = base_lr * (epoch / float(max(1, warmup_epochs)))
+        else:
+            prog = (epoch - warmup_epochs) / float(max(1, epochs - warmup_epochs))
+            lr = min_lr + 0.5 * (base_lr - min_lr) * (1.0 + math.cos(math.pi * min(1.0, prog)))
         for pg in optimizer.param_groups:
             pg["lr"] = lr
 
@@ -130,16 +164,18 @@ def main() -> None:
 
         for step, batch in enumerate(train_loader, start=1):
             batch_gpu = {k: (v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v) for k, v in batch.items()}
+            batch_gpu = apply_paired_d4(batch_gpu)
             if epoch <= phase1_end:
                 batch_gpu = apply_paired_multiscale_zoom(batch_gpu, p_scale=0.50)
                 batch_gpu = apply_paired_photometric_jitter(batch_gpu, p=0.45)
-            else:
-                batch_gpu = apply_paired_d4(batch_gpu)
 
             with torch.amp.autocast("cuda", enabled=use_bf16, dtype=torch.bfloat16):
                 out = model(batch_gpu["rgb"], batch_gpu["z"], batch_gpu["valid"])
                 n_pairs = batch_gpu["rgb"].shape[0] // 2
-                pair_flags = torch.ones(n_pairs, dtype=torch.bool, device=device)
+                mids = batch["mother_id"]
+                pair_flags = torch.tensor(
+                    [mids[2 * pi] == mids[2 * pi + 1] for pi in range(n_pairs)], dtype=torch.bool, device=device
+                )
                 syn_flags = batch_gpu["is_syn"].view(n_pairs, 2).any(dim=1)
                 loss, _ = criterion(out, batch_gpu, pair_flags, syn_flags)
                 (loss / accum_steps).backward()
@@ -153,16 +189,19 @@ def main() -> None:
             num_steps += 1
 
         val_metrics = evaluate_split(model, val_loader, device, use_bf16)
+        sel = float(val_metrics["sel_score"])
         print(
             f"Epoch {epoch:02d}/{epochs} | lr={lr:.2e} | loss={running_loss / max(num_steps, 1):.4f} | "
             f"val_IoU={val_metrics['IoU']:.2f}% | val_BF1={val_metrics['BF1']:.2f}% | "
-            f"val_MAE_h={val_metrics['MAE_h_m']:.3f}m | {time.time() - t0:.1f}s"
+            f"sel={sel:.2f}% | val_MAE_h={val_metrics['MAE_h_m']:.3f}m | {time.time() - t0:.1f}s"
         )
 
-        ckpt_payload = {"epoch": epoch, "model": model.state_dict(), "val_metrics": val_metrics, "config": cfg}
+        ckpt_payload = {"epoch": epoch, "sel_score": sel, "model": model.state_dict(), "val_metrics": val_metrics, "config": cfg}
         torch.save(ckpt_payload, args.out_dir / "last.pt")
-        if val_metrics["IoU"] > best_iou:
-            best_iou = val_metrics["IoU"]
+        is_best = (epoch >= min_best_epoch and sel > best_score) or (best_epoch == 0)
+        if is_best:
+            best_score = sel if epoch >= min_best_epoch else -1.0
+            best_epoch = epoch
             torch.save(ckpt_payload, args.out_dir / "best.pt")
 
 
