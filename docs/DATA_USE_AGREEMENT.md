@@ -26,11 +26,11 @@ By submitting an access request, downloading, or using the **LaiyuanGW-VegOcc** 
 ### Article 2. Prohibition on Redistribution and Re-Hosting
 
 1. 使用方**不得**以任何形式将本数据集的全部或部分内容向未获授权的第三方传播、共享、转售、镜像或重新上传至任何公开或半公开网站、网盘、代码仓库或数据平台（如 GitHub、Hugging Face、Kaggle、网盘公开链接等）。
-2. 同课题组之外的合作者或其他研究人员如需使用本数据集，须由其本人通过官方数据托管平台（如 Zenodo）独立提交访问申请并签署本协议。
+2. 同课题组之外的合作者或其他研究人员如需使用本数据集，须由其本人通过官方数据托管平台（Science Data Bank / 科学数据银行）独立提交访问申请并签署本协议。
 3. 课题组内部仅限在指导教师或项目负责人监督下、直接参与同一非商业研究项目的成员在本地受控存储内使用，项目负责人须对组内合规使用承担连带管理责任。
 
 1. The User shall **not** redistribute, share, resell, mirror, or re-upload the Dataset (in whole or in part) to any unauthorized third party or any public/semi-public website, cloud drive, code repository, or data platform.
-2. External collaborators and other researchers who wish to access the Dataset must submit their own individual access requests through the official hosting platform (e.g., Zenodo) and independently accept this Agreement.
+2. External collaborators and other researchers who wish to access the Dataset must submit their own individual access requests through the official hosting platform (Science Data Bank / ScienceDB) and independently accept this Agreement.
 3. Within a single research group, access is restricted to group members directly participating in the approved non-commercial project on controlled local storage under the supervision of the Principal Investigator, who bears responsibility for ensuring compliance.
 
 ---
@@ -83,9 +83,9 @@ By submitting an access request, downloading, or using the **LaiyuanGW-VegOcc** 
 
 ---
 
-## 附录：Zenodo 访问申请填写模板 / Appendix: Zenodo Access Request Template
+## 附录：Science Data Bank 访问申请填写模板 / Appendix: ScienceDB Access Request Template
 
-请在 Zenodo 页面的 **Request Access（申请访问）** 留言框中按以下格式填写（中英文任选其一，建议英文或中英双语）：
+请在 Science Data Bank（科学数据银行）数据集页面的**申请获取 / Request Access** 表单理由栏中按以下格式填写（中英文任选其一，建议中英双语）：
 
 ```text
 Name / 姓名: [Your Full Name]

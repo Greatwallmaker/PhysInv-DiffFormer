@@ -18,14 +18,14 @@
 
 ## 2. Dataset Splits (6,458 Total Tiles)
 
-To prevent spatial leakage, candidate base crops intersecting the 259 held-out real-forest tiles were removed first, and the remaining 905 base crops were partitioned by geographically disjoint clusters.
+To prevent spatial leakage, candidate base crops intersecting the 259 held-out natural-forest tiles were removed first, and the remaining 905 base crops were partitioned by geographically disjoint clusters.
 
 | Split Directory | Benchmark Name | Base Crops | Original UAV | Coupled Grass | Coupled Shrub | Total Tiles | Ground-Truth Format |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | `train/` | LaiyuanGW-VegOcc (Train) | 634 | 634 | 1,902 | 1,902 | **4,438** | Pixel masks + `collapse_core` + `canopy_dh` + `canopy_alpha` |
 | `val/` | LaiyuanGW-VegOcc (Val) | 135 | 135 | 405 | 405 | **945** | Pixel masks + `collapse_core` + `canopy_dh` + `canopy_alpha` |
 | `test_syn/` | **LaiyuanGW-Syn** | 136 | -- | 408 | 408 | **816** | Pixel masks + `collapse_core` + `canopy_dh` + `canopy_alpha` (`4.81 ha` unique / `53.48 ha` cumulative; `83,195.6 m²` masonry obs.) |
-| `test_real/` | **LaiyuanGW-Real** | 259 tiles (21 scenes) | 259 | -- | -- | **259** | LiDAR-verified vector polygons (`LaiyuanGW_Real_GT.shp`, 155 intact wall polygons, `18,650.59 m²`, `13.52 ha` deduplicated mosaic) |
+| `test_real/` | **LaiyuanGW-Real** | 259 tiles (21 scenes) | 259 | -- | -- | **259** | LiDAR-referenced vector polygons (`LaiyuanGW_Real_GT.shp`, 155 intact wall polygons, `18,650.59 m²`, `13.52 ha` deduplicated mosaic) |
 | **Total** | -- | **905 base + 259 real** | **1,028** | **2,715** | **2,715** | **6,458** | Standard PNG + Float32 GeoTIFF (`EPSG:4547`) + ESRI Shapefile |
 
 ---
@@ -59,14 +59,14 @@ LaiyuanGW-VegOcc/
 │   ├── canopy_dh/*.tif                # Float32 georeferenced coupled canopy lift Δh (meters)
 │   └── canopy_alpha/*.png             # 8-bit optical canopy opacity (0..255 -> [0, 1])
 ├── val/                               # 945 tiles (same 7 subfolders)
-├── test_syn/                          # 816 LaiyuanGW-Syn tiles (same 7 subfolders; Z_true = Z_obs - canopy_dh)
+├── test_syn/                          # 816 LaiyuanGW-Syn tiles (same 7 subfolders; Z_orig = Z_obs - canopy_dh)
 └── test_real/                         # 259 zero-shot natural mountain forest tiles (21 scenes)
     ├── rgb/*.png                      # 8-bit RGB orthophoto (256 x 256)
     ├── dsm/*.tif                      # Float32 georeferenced absolute DSM (EPSG:4547, meters)
     ├── valid/*.png                    # 8-bit binary validity mask (0 or 255)
     ├── review_roi/*.png               # 8-bit priority occlusion region mask (0 or 255)
     └── annotations/
-        └── LaiyuanGW_Real_GT.{shp,shx,dbf,prj,cpg,sbn,sbx}  # 155 LiDAR-verified intact wall polygons (EPSG:4547)
+        └── LaiyuanGW_Real_GT.{shp,shx,dbf,prj,cpg,sbn,sbx}  # 155 LiDAR-referenced intact wall polygons (EPSG:4547)
 ```
 
 ---
@@ -77,12 +77,12 @@ LaiyuanGW-VegOcc/
   - `1`: Intact wall footprint $\mathcal{P}\setminus\mathcal{U}$ delineated in ArcGIS Pro under multi-stage quality review with offline 3D LiDAR verification.
   - `0`: Background terrain and collapsed earthen rubble (`collapse_core/*.png` marks the conservative `-1.0 m` eroded rubble negative core $\mathcal{C}_{\mathrm{core}}$ used for $\mathrm{FPR}_{\mathrm{core}}$ evaluation).
   - `255`: Ignore pixels covering the `±1.0 m` transition band $\mathcal{U}$ and invalid-pixel boundaries.
-- **Coupled 2.5D Vegetation Strata**: Each base tile generates six stratified variants crossing `{Herbaceous Grass, Woody Shrub} × {Light, Medium, Heavy}` using three geomorphic growth modes (`30%` wall-adhering, `50%` edge-crossing, `20%` scattered-seam), with realized wall occlusions of `30.0%`, `52.5%`, and `76.0%`, peak crown lifts of `0.18–0.70 m` (grass) and `0.65–2.15 m` (woody shrubs), shared optical/elevation support, same-tile green texture in `99.37%` of variants, and invariant structural labels ($Y_{\mathrm{syn}} \equiv Y_{\mathrm{orig}}$).
-- **Real-Forest Ground Truth (`LaiyuanGW-Real`)**: All 259 held-out real tiles across 21 scenes (`19` scenes with intact walls and `2` scenes with collapsed ruins only, deduplicated mosaic area `13.52 ha`) were independently digitized in ArcGIS Pro by overlaying co-registered DOMs, DSMs, and synchronized 3D LiDAR point clouds, yielding `155` intact wall polygons (`18,650.59 m²`, of which `11,038.14 m²` lie within priority occlusion regions).
+- **Coupled 2.5D Vegetation Strata**: Each base tile generates six stratified variants crossing `{Herbaceous Grass, Woody Shrub} × {Light, Medium, Heavy}` using three spatial placement patterns (`30%` centered along the wall interior, `50%` straddling the parapet edge, `20%` scattered along flanking seams), with realized wall occlusions of `30.0%`, `52.5%`, and `76.0%`, peak crown lifts of `0.18–0.70 m` (grass) and `0.65–2.15 m` (woody shrubs), shared optical/elevation support, same-tile green texture in `99.37%` of variants, and invariant structural labels ($Y_{\mathrm{syn}} \equiv Y_{\mathrm{orig}}$).
+- **Natural-Forest Ground Truth (`LaiyuanGW-Real`)**: All 259 held-out natural-forest tiles across 21 scenes (`19` scenes with intact walls and `2` scenes with collapsed ruins only, deduplicated mosaic area `13.52 ha`) were delineated in ArcGIS Pro by overlaying co-registered DOMs, observed DSMs, and available 3D LiDAR point clouds, yielding `155` intact wall polygons (`18,650.59 m²`, of which `11,038.14 m²` lie within priority occlusion regions).
 
 ---
 
 ## 5. Access Policy & License
 
-- **Dataset Download / Access Application:** `[LINK_TO_BE_ADDED]`
+- **Dataset Download / Access Application (Science Data Bank / ScienceDB):** [https://doi.org/10.57760/sciencedb.01efy](https://doi.org/10.57760/sciencedb.01efy) (`DOI: 10.57760/sciencedb.01efy`)
 - **License:** `CC BY-NC-SA 4.0` with academic non-commercial Data Use Agreement (no commercial use, no unauthorized redistribution, mandatory citation).

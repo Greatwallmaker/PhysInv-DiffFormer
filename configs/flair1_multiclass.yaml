@@ -36,7 +36,7 @@ training:
   poly_power: 0.9
   batch_size: 16
   loss:
-    lambda_can: 0.14
+    lambda_can: 0.05
     canopy_classes: [5, 6]
     bare_classes: [0, 1, 2, 3]
 

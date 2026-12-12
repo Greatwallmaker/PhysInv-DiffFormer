@@ -1,9 +1,10 @@
 <div align="center">
 
-# PhysInv-DiffFormer: Differentiable Bare-Surface Physical Inversion for Multimodal Mapping of Vegetation-Occluded Great Wall Linear Cultural Heritage
+# PhysInv-DiffFormer: Structural-Surface Inversion for Vegetation-Occluded Great Wall Mapping
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-%3E%3D2.1-EE4C2C.svg)](https://pytorch.org/)
 [![Code License: MIT](https://img.shields.io/badge/Code%20License-MIT-green.svg)](LICENSE)
+[![ScienceDB DOI](https://img.shields.io/badge/ScienceDB%20DOI-10.57760%2Fsciencedb.01efy-blue.svg)](https://doi.org/10.57760/sciencedb.01efy)
 [![Dataset Access](https://img.shields.io/badge/Dataset-Academic%20Access%20Request-orange.svg)](#laiyuangw-vegocc--laiyuangw-real-dataset)
 
 Official PyTorch implementation, training and evaluation suite, GIS conservation pipeline, and dataset documentation for **PhysInv-DiffFormer** and the **LaiyuanGW-VegOcc** benchmark.
@@ -16,8 +17,8 @@ Official PyTorch implementation, training and evaluation suite, GIS conservation
 
 ## News
 
-- **[2026-12]** Released the complete, clean, ablation-free PyTorch codebase of **PhysInv-DiffFormer** (training, synthetic & zero-shot real-forest evaluation, GIS Shapefile export, risk zonation, 2.5D bare-wall digital twin export, and cross-resolution multi-class extension).
-- **[Upcoming]** **LaiyuanGW-VegOcc & LaiyuanGW-Real** (`6,458` tiles, `0.10 m`, `EPSG:4547`) Zenodo restricted-access link will be added below once upload is complete.
+- **[2026-12]** Released the complete, clean, ablation-free PyTorch codebase of **PhysInv-DiffFormer** (training, synthetic & zero-shot natural-forest evaluation, GIS Shapefile export, risk zonation, estimated 2.5D structural-surface export, and cross-resolution multi-class extension).
+- **[2026-12]** Released **LaiyuanGW-VegOcc & LaiyuanGW-Real (v1.0)** (`6,458` tiles, `0.10 m`, `EPSG:4547`) on Science Data Bank (ScienceDB) under controlled academic access: [https://doi.org/10.57760/sciencedb.01efy](https://doi.org/10.57760/sciencedb.01efy).
 - **[Upcoming]** Pretrained model weights for LaiyuanGW, ISPRS Potsdam, and IGN FLAIR-1 will be released here.
 
 ---
@@ -26,14 +27,14 @@ Official PyTorch implementation, training and evaluation suite, GIS conservation
 
 Overhanging vegetation along the mountainous Ming Dynasty Great Wall induces **coupled 2.5D physical degradation**: dense foliage simultaneously conceals narrow (`1.5–4.5 m`) masonry in aerial RGB orthophotos and adds non-structural elevation bias to the digital surface model (DSM):
 
-$$Z_{\mathrm{obs}}(p) = Z_{\mathrm{true}}(p) + h_{\mathrm{canopy}}(p), \qquad h_{\mathrm{canopy}}(p) \ge 0$$
+$$Z_{\mathrm{obs}}(p) = Z_{\mathrm{struct}}(p) + h_{\mathrm{canopy}}(p), \qquad h_{\mathrm{canopy}}(p) \ge 0$$
 
 ![Coupled 2.5D Occlusion Motivation](assets/fig1_motivation.png)
 
-Rather than passively fusing optical imagery with canopy-corrupted elevation, **PhysInv-DiffFormer** embeds differentiable bare-surface physical inversion directly inside a dual-stream Transformer:
+Rather than passively fusing optical imagery with canopy-corrupted elevation, **PhysInv-DiffFormer** embeds differentiable structural-surface inversion directly inside a dual-stream Transformer:
 
 1. **Resolution-Calibrated Geomorphic Encoding (`GeomorphicOperator`, `GeomorphicResidualStem`)**: Parameter-free closed-form plane detrending, multi-scale mask-normalized TPI, GSD-calibrated surface normals, roughness, curvature, and slope-invariant **Four-Axis Bilateral Wall Prominence (BWP)** separating standing wall crests from steep hillsides and collapsed rubble.
-2. **Differentiable Bare-Surface Inversion (`DBSIModule`)**: Applied immediately after Stage 1 to estimate canopy thickness $\hat{h}_c$ and occupancy $u_c$, reconstructing the virtual bare surface $Z_{\mathrm{bare}} = (Z_{\mathrm{obs}} - \hat{h}_c)\cdot V$ and recomputing bare-surface geomorphic priors $G_{13}^{\mathrm{bare}}$ inside the forward pass.
+2. **Differentiable Bare-Surface Inversion (`DBSIModule`)**: Applied immediately after Stage 1 to estimate canopy thickness $\hat{h}_c$ and occupancy $u_c$, reconstructing the estimated structural surface $Z_{\mathrm{bare}} = (Z_{\mathrm{obs}} - \hat{h}_c)\cdot V$ and recomputing structural-surface geomorphic priors $G_{13}^{\mathrm{bare}}$ inside the forward pass.
 3. **Stage-Wise Dual-Surface Co-Fusion (`DSCF-1` to `DSCF-4`)**: Combines dead-zone low-rank foliage nuisance suppression (strict identity mapping on bare stonework), bidirectional cross-modal feature rectification (`CM-FRM`), and height-envelope interval attention fusion across all four pyramid stages.
 4. **Geometry-Preserving Decoding (`AllMLPFPN`, `AnisotropicStripBridge`, `BoundedRimReassembly`)**: Integrates physics-gated anisotropic strip bridging ($1\times 7$, $7\times 1$, and dilated $3\times 3$) with bounded $\pm 0.5$-cell sub-pixel rim reassembly. All training-only auxiliary branches are discarded during inference (`53.82 M` parameters, `35.92 GFLOPs`, `13.6 FPS` on NVIDIA A30).
 
@@ -48,7 +49,7 @@ Rather than passively fusing optical imagery with canopy-corrupted elevation, **
 | **ISPRS Potsdam** (`0.10 m`, 14 test scenes) | mIoU / mF1 / mBF1 / TB-Bld (%) | 82.25 / 90.14 / 56.98 / 67.36 | 83.87 / 91.10 / 59.68 / 72.97 | **84.00 / 91.15 / 61.65 / 73.48** |
 | **IGN FLAIR-1** (`0.20 m`, 10 unseen depts.) | mIoU / mF1 / mBF1 / CB-Bld (%) | 51.55 / 65.99 / 23.53 / 47.73 | 53.42 / 67.89 / 24.28 / 50.80 | **53.88 / 68.24 / 29.75 / 53.97** |
 
-- **Preventive Conservation Outputs (LaiyuanGW-Syn):** Four-tier woody bio-erosion risk zonation reaches $\kappa_w = 0.878$ (`95.3%` F1 on high-priority woody-clearance Tiers III and IV, `100.0%` Tier IV recall); 2.5D virtual bare-wall digital twins reduce overall elevation MAE by `59.6%` (`0.45` to `0.18 m`) and heavy-shrub elevation bias by `78.6%` (`1.12` to `0.24 m`).
+- **Preventive Conservation Outputs (LaiyuanGW-Syn):** Four-tier woody bio-erosion risk zonation reaches $\kappa_w = 0.878$ (`95.3%` F1 on high-priority woody-clearance Tiers III and IV, `100.0%` Tier IV recall); estimated 2.5D structural surfaces reduce overall synthetic-reference elevation MAE by `59.6%` (`0.449` to `0.181 m`) and heavy-shrub elevation MAE by `78.6%` (`1.121` to `0.240 m`), with `4.5 cm` MAE on exposed masonry.
 
 ---
 
@@ -142,7 +143,7 @@ python tools/train.py \
 
 ### 5. Evaluation (`LaiyuanGW-Syn` & Zero-Shot `LaiyuanGW-Real`)
 
-Evaluate a trained checkpoint (automatically pruning all training-only branches before inference) on both the 816-tile synthetic benchmark and the 21-scene LiDAR-verified real-forest mosaic:
+Evaluate a trained checkpoint (automatically pruning all training-only branches before inference) on both the 816-tile synthetic benchmark and the 21-scene LiDAR-referenced natural-forest mosaic:
 
 ```bash
 # Evaluate both LaiyuanGW-Syn (test_syn) and zero-shot LaiyuanGW-Real (test_real)
@@ -157,7 +158,7 @@ Use `--split test_syn` or `--split test_real` to evaluate a single split.
 
 ### 6. Deployment Inference & GIS Conservation Delivery
 
-Run pruned inference to export binary wall masks, `EPSG:4547` GIS Shapefile wall polygons, four-tier bio-erosion risk zonation (`bioerosion_risk_zonation.csv`), and 2.5D virtual bare-wall GeoTIFFs:
+Run pruned inference to export binary wall masks, `EPSG:4547` GIS Shapefile wall polygons, four-tier bio-erosion risk zonation (`bioerosion_risk_zonation.csv`), and estimated 2.5D structural-surface GeoTIFFs:
 
 ```bash
 python tools/infer.py \
@@ -191,14 +192,14 @@ python tools/benchmark_efficiency.py --mode flair1 --batch-size 1
 | `train/` | LaiyuanGW-VegOcc (Train) | **4,438** | 634 original UAV + 3,804 physically coupled 2.5D synthetic tiles |
 | `val/` | LaiyuanGW-VegOcc (Val) | **945** | 135 original UAV + 810 physically coupled 2.5D synthetic tiles |
 | `test_syn/` | **LaiyuanGW-Syn** | **816** | 136 disjoint base crops × 6 occlusion strata (`53.48 ha` cumulative) |
-| `test_real/` | **LaiyuanGW-Real** | **259** | 21 natural mountain forest scenes (`13.52 ha`, 155 LiDAR-verified vector polygons in `LaiyuanGW_Real_GT.shp`) |
+| `test_real/` | **LaiyuanGW-Real** | **259** | 21 natural mountain forest scenes (`13.52 ha`, 155 LiDAR-referenced vector polygons in `LaiyuanGW_Real_GT.shp`) |
 | **Total** | -- | **6,458** | Standard 8-bit PNG + DEFLATE Float32 GeoTIFF (`EPSG:4547`) + ESRI Shapefile |
 
 ### Dataset Access & Download
 
-> **Dataset Access Request Portal (Zenodo):** `[LINK_TO_BE_ADDED]` *(The Zenodo restricted-access link will be updated here once upload is complete.)*
+> **Dataset Access Request Portal (Science Data Bank / ScienceDB):** [https://doi.org/10.57760/sciencedb.01efy](https://doi.org/10.57760/sciencedb.01efy) (`DOI: 10.57760/sciencedb.01efy`)
 
-To ensure responsible cultural heritage preservation, the full **LaiyuanGW-VegOcc & LaiyuanGW-Real** dataset (`~2.2 GB`, split into modular archives for `docs_and_metadata`, `train`, `val`, `test_syn`, and `test_real`) is distributed under **controlled non-commercial academic access (`CC BY-NC-SA 4.0` + Bilingual Data Use Agreement)**. Researchers may submit an access request through the link above after reviewing:
+To ensure responsible cultural heritage preservation, the full **LaiyuanGW-VegOcc & LaiyuanGW-Real (v1.0)** dataset (`~2.2 GB`, split into modular archives for `docs_and_metadata`, `train`, `val`, `test_syn`, and `test_real`) is distributed via Science Data Bank (ScienceDB) under **controlled non-commercial academic access (`CC BY-NC-SA 4.0` + Bilingual Data Use Agreement)**. Researchers may submit an access request directly through the DOI portal above after reviewing:
 
 - **Dataset Specification:** [docs/DATASET_CARD.md](docs/DATASET_CARD.md)
 - **Bilingual Data Use Agreement (中英双语使用协议及申请模板):** [docs/DATA_USE_AGREEMENT.md](docs/DATA_USE_AGREEMENT.md)
@@ -216,7 +217,17 @@ data/LaiyuanGW-VegOcc/
 
 ## Citation
 
-Citation details (BibTeX) will be added upon publication. In the meantime, if you use this codebase or dataset in your research, please acknowledge this repository (`https://github.com/Greatwallmaker/PhysInv-DiffFormer`) and cite the Zenodo dataset DOI once released.
+Paper citation details (BibTeX) will be added upon publication. If you use this codebase or the **LaiyuanGW-VegOcc & LaiyuanGW-Real** benchmark in your research, please acknowledge this repository (`https://github.com/Greatwallmaker/PhysInv-DiffFormer`) and cite the dataset DOI:
+
+```bibtex
+@dataset{laiyuangw_vegocc_2026,
+  title     = {LaiyuanGW-VegOcc \& LaiyuanGW-Real (v1.0): A 0.10 m Multimodal UAV RGB-DSM Benchmark for Vegetation-Occluded Ming Dynasty Great Wall Mapping},
+  year      = {2026},
+  publisher = {Science Data Bank},
+  doi       = {10.57760/sciencedb.01efy},
+  url       = {https://doi.org/10.57760/sciencedb.01efy}
+}
+```
 
 ---
 
