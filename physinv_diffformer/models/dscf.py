@@ -42,6 +42,17 @@ class DeadZoneNuisanceSuppression(nn.Module):
             self.obs_head.bias[0] = -2.0
 
         self.material_probe: Optional[nn.ModuleList] = nn.ModuleList([nn.Conv2d(channels, 1, 1) for _ in range(2)])
+        self.register_buffer("_frozen_material_dirs", None, persistent=False)
+
+    def prune_for_deployment(self) -> None:
+        """Freeze normalized material-protection directions before removing training-only probe heads."""
+        if self.material_probe is not None:
+            if self.protect_material:
+                dirs = torch.stack(
+                    [F.normalize(h.weight.float().flatten(), dim=0) for h in self.material_probe]
+                ).detach()
+                self._frozen_material_dirs = dirs
+            self.material_probe = None
 
     def forward(
         self,
@@ -62,13 +73,18 @@ class DeadZoneNuisanceSuppression(nn.Module):
         u_basis = torch.linalg.qr(self.basis[None].float() + 0.1 * cond, mode="reduced").Q
 
         material_logits = None
+        dirs = None
         if self.material_probe is not None:
             material_logits = [head(x.detach()).float() for head, x in zip(self.material_probe, (f_rgb, f_geo))]
             if self.protect_material:
                 dirs = torch.stack([F.normalize(h.weight.float().flatten(), dim=0) for h in self.material_probe]).detach()
-                normal = dirs[None, :, :, None]
-                u_basis = u_basis - normal * (normal * u_basis).sum(dim=2, keepdim=True)
-                u_basis = torch.linalg.qr(u_basis, mode="reduced").Q
+        elif self.protect_material and self._frozen_material_dirs is not None:
+            dirs = self._frozen_material_dirs.to(device=u_basis.device, dtype=torch.float32)
+
+        if dirs is not None:
+            normal = dirs[None, :, :, None]
+            u_basis = u_basis - normal * (normal * u_basis).sum(dim=2, keepdim=True)
+            u_basis = torch.linalg.qr(u_basis, mode="reduced").Q
 
         # Dead-zone excess occlusion u_extra = max(0, u_c^{down s} - alpha_s) (Eq. (7))
         u_ds = F.adaptive_avg_pool2d(u_canopy.float(), f_rgb.shape[-2:]).detach()

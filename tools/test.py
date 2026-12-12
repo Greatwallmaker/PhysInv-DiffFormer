@@ -94,6 +94,7 @@ def main() -> None:
     parser.add_argument("--data-root", type=Path, default=None, help="Path to LaiyuanGW-VegOcc root directory")
     parser.add_argument("--split", type=str, default="all", choices=["test_syn", "test_real", "all"])
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--allow-partial-load", action="store_true", help="Allow strict=False checkpoint loading")
     args = parser.parse_args()
 
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -107,7 +108,9 @@ def main() -> None:
         h_cap=float(mcfg["h_cap_m"]),
         nuisance_rank=int(mcfg["dscf"]["nuisance_rank"]),
     )
-    model.load_checkpoint(args.checkpoint, strict=False)
+    load_info = model.load_checkpoint(args.checkpoint, strict=not args.allow_partial_load)
+    if load_info["missing_keys"] or load_info["unexpected_keys"]:
+        print(f"[Warning] Partial checkpoint load: {load_info}")
     model.prune_for_deployment()
     model.to(device).eval()
 

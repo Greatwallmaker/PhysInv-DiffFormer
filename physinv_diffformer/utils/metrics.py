@@ -125,6 +125,49 @@ class BinaryHeritageMeter:
         }
 
 
+def _disk_offsets(radius: int) -> list[tuple[int, int]]:
+    return [
+        (dy, dx)
+        for dy in range(-radius, radius + 1)
+        for dx in range(-radius, radius + 1)
+        if dx * dx + dy * dy <= radius * radius
+    ]
+
+
+def _expand_offsets(arr: np.ndarray, offsets: list[tuple[int, int]]) -> np.ndarray:
+    out = arr.copy()
+    ny, nx = arr.shape
+    for dy, dx in offsets:
+        if dy == 0 and dx == 0:
+            continue
+        out[max(dy, 0) : min(ny + dy, ny), max(dx, 0) : min(nx + dx, nx)] |= arr[
+            max(-dy, 0) : min(ny - dy, ny), max(-dx, 0) : min(nx - dx, nx)
+        ]
+    return out
+
+
+def _pad_block_field(
+    field: Dict[Tuple[int, int], np.ndarray],
+    key: Tuple[int, int],
+    outside: object,
+    size: int = 256,
+    halo: int = 4,
+) -> np.ndarray:
+    kx, ky = key
+    arr = np.full((size + 2 * halo, size + 2 * halo), outside, dtype=field[key].dtype)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            adj = field.get((kx + dx, ky - dy))
+            if adj is None:
+                continue
+            left = halo + dx * size
+            top = halo + dy * size
+            l, u = max(0, left), max(0, top)
+            r, v = min(arr.shape[1], left + size), min(arr.shape[0], top + size)
+            arr[u:v, l:r] = adj[u - top : v - top, l - left : r - left]
+    return arr
+
+
 def evaluate_real_forest_mosaic(
     pred_masks: Dict[str, np.ndarray],
     valid_masks: Dict[str, np.ndarray],
@@ -132,92 +175,170 @@ def evaluate_real_forest_mosaic(
     pixel_size_m: float = 0.10,
     cap_m: float = 10.0,
 ) -> Dict[str, float]:
-    """Evaluate zero-shot LaiyuanGW-Real predictions on deduplicated north-up 0.10 m mosaics.
+    """Evaluate zero-shot LaiyuanGW-Real predictions under the exact paper north-up mosaic protocol.
 
-    Projects predicted wall-aligned tiles onto scene-level north-up EPSG:4547 grids and scores
-    directly against the LiDAR-verified vector polygons (`test_real/annotations/LaiyuanGW_Real_GT.shp`).
+    Protocol (matching Tables I, IV, V, and VIII):
+    1. Deduplicate all 259 wall-aligned tiles onto a shared 0.10 m north-up EPSG:4547 block grid
+       (256 x 256 blocks), assigning each overlapping pixel to its most central valid crop
+       (largest minimum margin to tile edges).
+    2. Rasterize `test_real/annotations/LaiyuanGW_Real_GT.shp` at pixel centers (`all_touched=False`)
+       restricted to valid mosaic pixels.
+    3. Pad every active block with a 4-pixel halo from adjacent blocks, extract 4-connected valid
+       boundaries (`r=1` disk against valid background), compute pooled pixel IoU/F1/Precision/Recall
+       and 2-pixel (`r=2` disk) BF1, and compute global all-edge bidirectional ASSD capped at `cap_m`
+       via exact Euclidean nearest neighbors (`scipy.spatial.cKDTree`).
     """
+    from collections import defaultdict
+
     import fiona
+    import shapely
     from affine import Affine
     from rasterio.features import rasterize
-    from rasterio.warp import Resampling, reproject
-    from shapely.geometry import shape
+    from scipy.spatial import cKDTree
+    from shapely.geometry import box, shape
+
+    tile_size = 256
+    halo = 4
+    mid = (slice(halo, -halo), slice(halo, -halo))
+    d1 = _disk_offsets(1)
+    d2 = _disk_offsets(2)
 
     meta = json.loads((data_root / "metadata" / "real259_geo_transforms.json").read_text(encoding="utf-8"))
     gt_shp = data_root / "test_real" / "annotations" / "LaiyuanGW_Real_GT.shp"
     with fiona.open(gt_shp) as src:
-        gt_geoms = [shape(feat["geometry"]) for feat in src if feat["geometry"] is not None]
+        raw_geoms = [shape(feat["geometry"]) for feat in src if feat["geometry"] is not None]
+    gt_geoms = [shapely.make_valid(g) if not g.is_valid else g for g in raw_geoms if not g.is_empty]
+    gt_tree = shapely.STRtree(gt_geoms)
 
-    scenes: Dict[str, list] = {}
+    # 1. Assign each north-up mosaic pixel to the most central valid tile crop
+    block_entries: Dict[Tuple[int, int], list] = defaultdict(list)
+    ordered_valid: list[np.ndarray] = []
+    ordered_pred: list[np.ndarray] = []
+    block_span = tile_size * pixel_size_m
+
     for item in meta:
-        scenes.setdefault(item["scene_id"], []).append(item)
+        tid = item["tile_id"]
+        if tid not in pred_masks or tid not in valid_masks:
+            continue
+        idx = len(ordered_pred)
+        tf = Affine(*item["affine"])
+        ordered_valid.append(valid_masks[tid].astype(bool))
+        ordered_pred.append(pred_masks[tid].astype(bool))
+        corners = np.array([tf * pt for pt in ((0, 0), (tile_size, 0), (tile_size, tile_size), (0, tile_size))])
+        lo = np.floor(corners.min(axis=0) / block_span).astype(int)
+        hi = np.floor(corners.max(axis=0) / block_span).astype(int)
+        inv_tf = ~tf
+        for bx in range(lo[0], hi[0] + 1):
+            for by in range(lo[1], hi[1] + 1):
+                block_entries[(bx, by)].append((idx, inv_tf))
 
-    meter = BinaryHeritageMeter(tol_px=2)
-    assd_vals = []
-    for scene_id, items in sorted(scenes.items()):
-        xs, ys = [], []
-        for it in items:
-            tf = Affine(*it["affine"])
-            for cx, cy in ((0, 0), (256, 0), (0, 256), (256, 256)):
-                gx, gy = tf * (cx, cy)
-                xs.append(gx)
-                ys.append(gy)
-        min_x = math.floor(min(xs) / pixel_size_m) * pixel_size_m
-        max_x = math.ceil(max(xs) / pixel_size_m) * pixel_size_m
-        min_y = math.floor(min(ys) / pixel_size_m) * pixel_size_m
-        max_y = math.ceil(max(ys) / pixel_size_m) * pixel_size_m
-        w = int(round((max_x - min_x) / pixel_size_m))
-        h = int(round((max_y - min_y) / pixel_size_m))
-        dst_tf = Affine(pixel_size_m, 0.0, min_x, 0.0, -pixel_size_m, max_y)
+    if not ordered_pred:
+        raise ValueError("No matching LaiyuanGW-Real predictions found for mosaic evaluation.")
 
-        pred_sum = np.zeros((h, w), dtype=np.float32)
-        valid_cnt = np.zeros((h, w), dtype=np.float32)
-        for it in items:
-            tid = it["tile_id"]
-            if tid not in pred_masks:
-                continue
-            src_tf = Affine(*it["affine"])
-            txs, tys = zip(*(src_tf * pt for pt in ((0, 0), (256, 0), (0, 256), (256, 256))))
-            c0 = max(0, int(math.floor((min(txs) - min_x) / pixel_size_m)) - 1)
-            c1 = min(w, int(math.ceil((max(txs) - min_x) / pixel_size_m)) + 1)
-            r0 = max(0, int(math.floor((max_y - max(tys)) / pixel_size_m)) - 1)
-            r1 = min(h, int(math.ceil((max_y - min(tys)) / pixel_size_m)) + 1)
-            win_h, win_w = r1 - r0, c1 - c0
-            if win_h <= 0 or win_w <= 0:
-                continue
-            win_tf = dst_tf * Affine.translation(c0, r0)
-            tmp_p = np.zeros((win_h, win_w), dtype=np.float32)
-            tmp_v = np.zeros((win_h, win_w), dtype=np.float32)
-            reproject(
-                pred_masks[tid].astype(np.float32), tmp_p,
-                src_transform=src_tf, src_crs="EPSG:4547",
-                dst_transform=win_tf, dst_crs="EPSG:4547",
-                resampling=Resampling.nearest,
-            )
-            reproject(
-                valid_masks[tid].astype(np.float32), tmp_v,
-                src_transform=src_tf, src_crs="EPSG:4547",
-                dst_transform=win_tf, dst_crs="EPSG:4547",
-                resampling=Resampling.nearest,
-            )
-            pred_sum[r0:r1, c0:c1] += tmp_p * tmp_v
-            valid_cnt[r0:r1, c0:c1] += tmp_v
+    flat_pred = np.concatenate([m.reshape(-1) for m in ordered_pred])
+    rr, cc = np.indices((tile_size, tile_size))
+    offset_x = (cc + 0.5) * pixel_size_m
+    offset_y = -(rr + 0.5) * pixel_size_m
 
-        mosaic_valid = valid_cnt > 0.5
-        mosaic_pred = (pred_sum / np.maximum(valid_cnt, 1.0)) >= 0.5
-        mosaic_gt = rasterize(
-            [(g, 1) for g in gt_geoms],
-            out_shape=(h, w),
-            transform=dst_tf,
-            all_touched=False,
-            dtype="uint8",
-        )
-        meter.update(mosaic_pred, mosaic_gt, mosaic_valid)
-        if (mosaic_gt == 1).any() or (mosaic_pred & mosaic_valid).any():
-            assd_vals.append(compute_capped_assd(mosaic_pred, mosaic_gt == 1, mosaic_valid, pixel_size_m, cap_m))
+    sources: Dict[Tuple[int, int], np.ndarray] = {}
+    truth: Dict[Tuple[int, int], np.ndarray] = {}
 
-    res = meter.compute()
-    res.pop("FPR_core", None)
-    res.pop("MAE_h_m", None)
-    res["ASSD_cm"] = round(float(np.mean(assd_vals)), 2) if assd_vals else float("nan")
-    return res
+    for (bx, by), entries in sorted(block_entries.items()):
+        x_left = bx * block_span
+        y_top = (by + 1) * block_span
+        gx = x_left + offset_x
+        gy = y_top + offset_y
+        best = np.full((tile_size, tile_size), -1.0, dtype=np.float32)
+        source = np.full((tile_size, tile_size), -1, dtype=np.int32)
+        for idx, inv_tf in entries:
+            col, row = inv_tf * (gx, gy)
+            inside = (col >= 0.0) & (col < tile_size) & (row >= 0.0) & (row < tile_size)
+            c = np.clip(np.floor(col).astype(int), 0, tile_size - 1)
+            r = np.clip(np.floor(row).astype(int), 0, tile_size - 1)
+            inside &= ordered_valid[idx][r, c]
+            margin = np.minimum.reduce([col, tile_size - col, row, tile_size - row])
+            take = inside & (margin > best)
+            best[take] = margin[take]
+            source[take] = idx * (tile_size * tile_size) + r[take] * tile_size + c[take]
+
+        if not (source >= 0).any():
+            continue
+
+        blk_tf = Affine(pixel_size_m, 0.0, x_left, 0.0, -pixel_size_m, y_top)
+        key = (round(blk_tf.c / block_span), round(blk_tf.f / block_span))
+        sources[key] = source
+
+        b_poly = box(x_left, y_top - block_span, x_left + block_span, y_top)
+        inds = gt_tree.query(b_poly, predicate="intersects")
+        if len(inds):
+            burned = rasterize(
+                [(gt_geoms[int(i)], 1) for i in inds],
+                out_shape=(tile_size, tile_size),
+                transform=blk_tf,
+                all_touched=False,
+                dtype="uint8",
+            ).astype(bool)
+        else:
+            burned = np.zeros((tile_size, tile_size), dtype=bool)
+        truth[key] = burned & (source >= 0)
+
+    # 2. Compute halo-padded pooled pixel, BF1@2px, and global capped ASSD
+    gt_px = pr_px = tp_px = 0
+    ge_tot = pe_tot = ge_hit = pe_hit = 0
+    gt_coords: list[np.ndarray] = []
+    pr_coords: list[np.ndarray] = []
+
+    for kx, ky in sorted(sources):
+        src_pad = _pad_block_field(sources, (kx, ky), -1, size=tile_size, halo=halo)
+        valid_pad = src_pad >= 0
+        gt_pad = _pad_block_field(truth, (kx, ky), False, size=tile_size, halo=halo)
+        pr_pad = valid_pad & flat_pred[np.maximum(src_pad, 0)]
+
+        gt_edge = gt_pad & _expand_offsets(valid_pad & (~gt_pad), d1)
+        pr_edge = pr_pad & _expand_offsets(valid_pad & (~pr_pad), d1)
+        g0, p0 = gt_edge[mid], pr_edge[mid]
+
+        gt_mid, pr_mid = gt_pad[mid], pr_pad[mid]
+        gt_px += int(gt_mid.sum())
+        pr_px += int(pr_mid.sum())
+        tp_px += int((gt_mid & pr_mid).sum())
+        ge_tot += int(g0.sum())
+        pe_tot += int(p0.sum())
+        ge_hit += int((gt_edge & _expand_offsets(pr_edge, d2))[mid].sum())
+        pe_hit += int((pr_edge & _expand_offsets(gt_edge, d2))[mid].sum())
+
+        if g0.any():
+            r_idx, c_idx = np.nonzero(g0)
+            gt_coords.append(np.column_stack((r_idx - ky * tile_size, c_idx + kx * tile_size)))
+        if p0.any():
+            r_idx, c_idx = np.nonzero(p0)
+            pr_coords.append(np.column_stack((r_idx - ky * tile_size, c_idx + kx * tile_size)))
+
+    eps = 1e-9
+    prec = tp_px / (pr_px + eps)
+    rec = tp_px / (gt_px + eps)
+    f1 = 2.0 * tp_px / (gt_px + pr_px + eps)
+    iou = tp_px / (gt_px + pr_px - tp_px + eps)
+    bp = pe_hit / (pe_tot + eps)
+    br = ge_hit / (ge_tot + eps)
+    bf1 = 2.0 * bp * br / (bp + br + eps)
+
+    if gt_coords and pr_coords:
+        gg = np.concatenate(gt_coords, axis=0)
+        pp = np.concatenate(pr_coords, axis=0)
+        d_pg = cKDTree(gg).query(pp)[0] * pixel_size_m
+        d_gp = cKDTree(pp).query(gg)[0] * pixel_size_m
+        assd_cm = float(np.minimum(np.concatenate([d_pg, d_gp]), cap_m).mean() * 100.0)
+    elif not gt_coords and not pr_coords:
+        assd_cm = 0.0
+    else:
+        assd_cm = cap_m * 100.0
+
+    return {
+        "IoU": round(iou * 100.0, 2),
+        "F1": round(f1 * 100.0, 2),
+        "Precision": round(prec * 100.0, 2),
+        "Recall": round(rec * 100.0, 2),
+        "BF1": round(bf1 * 100.0, 2),
+        "ASSD_cm": round(assd_cm, 2),
+    }

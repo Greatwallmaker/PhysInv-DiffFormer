@@ -79,7 +79,7 @@ class PhysInvDiffFormer(nn.Module):
         self.aux_heads = None
         self.core_head = None
         for block in self.dscf:
-            block.nuisance_suppression.material_probe = None
+            block.nuisance_suppression.prune_for_deployment()
         after = sum(p.numel() for p in self.parameters())
         return {"params_before": before, "params_after": after, "params_pruned": before - after}
 

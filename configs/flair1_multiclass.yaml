@@ -10,7 +10,7 @@ dataset:
   root: data/IGN_FLAIR1
   pixel_size_m: 0.20             # Native 0.20 m aerial GSD
   tile_size: 256
-  num_classes: 12                # 12 active land-cover classes (excluding 'other')
+  num_classes: 13                # 13 training outputs (12 active land-cover classes + 'other'; evaluation averages the 12 active classes)
   ignore_index: 255
   splits:
     train_tiles: 1800            # 12 French departments
@@ -20,11 +20,11 @@ dataset:
 model:
   arch: PhysInvDiffFormerMultiClass
   backbone: DualMiTB2Encoder
-  num_classes: 12
+  num_classes: 13
   pixel_size_m: 0.20
   h_cap_m: 40.0
   built_class: 0
-  canopy_classes: [5, 6]
+  canopy_classes: [5, 6, 7]      # Coniferous (5), Deciduous (6), Brushwood (7)
   adapter_dropout: 0.15
 
 training:
@@ -37,7 +37,7 @@ training:
   batch_size: 16
   loss:
     lambda_can: 0.05
-    canopy_classes: [5, 6]
+    canopy_classes: [5, 6, 7]    # Woody canopy classes: Coniferous, Deciduous, Brushwood
     bare_classes: [0, 1, 2, 3]
 
 evaluation:
