@@ -1,0 +1,47 @@
+# PhysInv-DiffFormer Configuration: ISPRS Potsdam Multi-Class Benchmark (0.10 m GSD)
+
+experiment:
+  name: PhysInv-DiffFormer_ISPRS_Potsdam
+  seed: 20261017
+  precision: bf16
+
+dataset:
+  name: ISPRS_Potsdam
+  root: data/ISPRS_Potsdam
+  pixel_size_m: 0.10             # 2x downsampled from native 0.05 m GSD
+  tile_size: 256
+  num_classes: 6                 # 5 foreground classes evaluated (excluding clutter)
+  ignore_index: 255
+  splits:
+    train_tiles: 1000            # 7 scenes
+    val_tiles: 432               # 3 disjoint scenes
+    test_scenes: 14              # Official eroded-boundary test scenes
+
+model:
+  arch: PhysInvDiffFormerMultiClass
+  backbone: DualMiTB2Encoder
+  num_classes: 6
+  pixel_size_m: 0.10
+  h_cap_m: 25.0
+  built_class: 1
+  canopy_classes: [3]
+  adapter_dropout: 0.0
+
+training:
+  epochs: 60
+  optimizer: AdamW
+  lr: 6.0e-5
+  weight_decay: 0.01
+  scheduler: poly
+  poly_power: 0.9
+  batch_size: 16
+  loss:
+    lambda_can: 0.14
+    canopy_classes: [3]
+    bare_classes: [0, 1, 4]
+
+evaluation:
+  single_scale: true
+  tta: false
+  bf1_tolerance_px: 2
+  tree_border_radius_m: 1.5      # Tree-bordered building IoU (TB-Bld)

@@ -1,0 +1,21 @@
+# Python cache & environments
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Large datasets, model checkpoints, and experiment outputs
+data/
+weights/
+outputs/
+*.pt
+*.pth
+*.ckpt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
